@@ -29,8 +29,9 @@ var catalog = map[string]Strings{
 		ErrNoAccount:       "No account found for this email address.",
 		ErrInternal:        "Something went wrong on our end. Please try again.",
 
-		MailSubject: "Your sign-in link",
-		MailBody:    "Hello!\n\nClick to sign in (valid for 15 minutes):\n\n{link}\n\nIf you didn't request this, you can ignore this email.\n",
+		MailSubject:      "Your sign-in link",
+		MailBody:         "Hello!\n\nClick to sign in (valid for 15 minutes):\n\n{link}\n\nIf you didn't request this, you can ignore this email.\n",
+		MailLinkFallback: "If the button doesn't work, copy this link into your browser:",
 	},
 
 	"nb": {
@@ -59,8 +60,9 @@ var catalog = map[string]Strings{
 		ErrNoAccount:       "Ingen konto funnet for denne e-postadressen.",
 		ErrInternal:        "Noe gikk galt hos oss. Prøv igjen.",
 
-		MailSubject: "Din innloggingslenke",
-		MailBody:    "Hei!\n\nKlikk for å logge inn (gyldig 15 min):\n\n{link}\n\nHvis du ikke ba om dette, ignorer denne e-posten.\n",
+		MailSubject:      "Din innloggingslenke",
+		MailBody:         "Hei!\n\nKlikk for å logge inn (gyldig 15 min):\n\n{link}\n\nHvis du ikke ba om dette, ignorer denne e-posten.\n",
+		MailLinkFallback: "Hvis knappen ikke virker, kopier denne lenken inn i nettleseren:",
 	},
 
 	"de": {
@@ -89,7 +91,8 @@ var catalog = map[string]Strings{
 		ErrNoAccount:       "Für diese E-Mail-Adresse wurde kein Konto gefunden.",
 		ErrInternal:        "Bei uns ist etwas schiefgelaufen. Bitte versuchen Sie es erneut.",
 
-		MailSubject: "Ihr Anmeldelink",
-		MailBody:    "Hallo!\n\nKlicken Sie, um sich anzumelden (15 Minuten gültig):\n\n{link}\n\nFalls Sie dies nicht angefordert haben, ignorieren Sie diese E-Mail.\n",
+		MailSubject:      "Ihr Anmeldelink",
+		MailBody:         "Hallo!\n\nKlicken Sie, um sich anzumelden (15 Minuten gültig):\n\n{link}\n\nFalls Sie dies nicht angefordert haben, ignorieren Sie diese E-Mail.\n",
+		MailLinkFallback: "Falls die Schaltfläche nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:",
 	},
 }

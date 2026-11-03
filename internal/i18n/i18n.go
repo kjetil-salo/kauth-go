@@ -58,6 +58,10 @@ type Strings struct {
 	// Magic-link-e-post. MailBody har nøyaktig én {link}-placeholder.
 	MailSubject string
 	MailBody    string
+	// MailLinkFallback står over den rå lenken i HTML-utgaven av e-posten,
+	// under knappen. Lenken må være synlig som tekst også: en bruker som
+	// ikke får knappen til å virke skal kunne kopiere adressen selv.
+	MailLinkFallback string
 }
 
 // Get returnerer katalogen for locale, eller Fallback-katalogen ved ukjent
