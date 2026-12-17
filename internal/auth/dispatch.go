@@ -185,7 +185,7 @@ func (h *DispatchHandler) ServeDispatch(w http.ResponseWriter, r *http.Request) 
 	if svcID := q.Get("service"); svcID != "" {
 		if svc := h.Registry.Resolve("", svcID, ""); svc != nil {
 			http.SetCookie(w, clearRedirectCookie)
-			http.Redirect(w, r, appendTokenAndRT(svc.CallbackUrl, jwtToken, rt), http.StatusSeeOther)
+			http.Redirect(w, r, appendTokenAndRT(primaryCallback(svc.CallbackUrl), jwtToken, rt), http.StatusSeeOther)
 			return
 		}
 	}
@@ -200,7 +200,7 @@ func (h *DispatchHandler) ServeDispatch(w http.ResponseWriter, r *http.Request) 
 		for _, svc := range allSvcs {
 			if svc.AuthHost != nil && strings.ToLower(*svc.AuthHost) == hostLc {
 				http.SetCookie(w, clearRedirectCookie)
-				http.Redirect(w, r, appendTokenAndRT(svc.CallbackUrl, jwtToken, rt), http.StatusSeeOther)
+				http.Redirect(w, r, appendTokenAndRT(primaryCallback(svc.CallbackUrl), jwtToken, rt), http.StatusSeeOther)
 				return
 			}
 		}
@@ -215,7 +215,7 @@ func (h *DispatchHandler) ServeDispatch(w http.ResponseWriter, r *http.Request) 
 		for _, org := range claims.Org {
 			if org == *svc.DefaultOrg {
 				http.SetCookie(w, clearRedirectCookie)
-				http.Redirect(w, r, appendTokenAndRT(svc.CallbackUrl, jwtToken, rt), http.StatusSeeOther)
+				http.Redirect(w, r, appendTokenAndRT(primaryCallback(svc.CallbackUrl), jwtToken, rt), http.StatusSeeOther)
 				return
 			}
 		}
@@ -225,7 +225,7 @@ func (h *DispatchHandler) ServeDispatch(w http.ResponseWriter, r *http.Request) 
 	defaultSvc := h.Registry.ResolveOrDefault("", h.DefaultSvcID, "")
 	if defaultSvc != nil {
 		http.SetCookie(w, clearRedirectCookie)
-		http.Redirect(w, r, appendTokenAndRT(defaultSvc.CallbackUrl, jwtToken, rt), http.StatusSeeOther)
+		http.Redirect(w, r, appendTokenAndRT(primaryCallback(defaultSvc.CallbackUrl), jwtToken, rt), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -273,4 +273,13 @@ func (h *DispatchHandler) ServeLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// primaryCallback gir første oppføring i en kommaseparert callback_url. Tjenester
+// kan ha flere tillatte tilbakeadresser (IsAllowedCallback), men når dispatch må
+// velge selv (nivå 2–5), skal den bruke den første. Samme regel som upstream
+// service.PrimaryCallback (9486c1c).
+func primaryCallback(callbackURL string) string {
+	first, _, _ := strings.Cut(callbackURL, ",")
+	return strings.TrimSpace(first)
 }
