@@ -105,10 +105,24 @@ func (h *PasswordHandlers) authorizationCodeGrant(w http.ResponseWriter, r *http
 	if row.Scope != nil {
 		scope = *row.Scope
 	}
+	resource := ""
+	if row.Resource != nil {
+		resource = *row.Resource
+	}
+	// RFC 8707 §2.2: sender klienten resource også i token-requesten, må den
+	// være den autorisasjonsrunden gjaldt. Vi lagrer én, så det blir en
+	// likhetssjekk. Det er KODENS verdi som styrer aud, ikke formfeltet:
+	// ellers kunne den som fanget opp en kode selv bestemt hvilken
+	// ressursserver tokenet skulle gjelde for.
+	if want := r.FormValue("resource"); want != "" && want != resource {
+		writeTokenError(w, http.StatusBadRequest, "invalid_target")
+		return
+	}
 
 	// Tokens som kan feile signeres før koden konsumeres, slik at en intern
-	// feil ikke brenner koden.
-	atIssued, err := h.issuer.IssueAccessDetailed(user, *svc)
+	// feil ikke brenner koden. aud er ressursen klienten ba om, ellers
+	// tjeneste-ID-en (uendret for klienter uten resource indicators).
+	atIssued, err := h.issuer.IssueAccessForAudience(user, *svc, resource, scope)
 	if err != nil {
 		slog.Error("authorization_code: utstedelse av access-token feilet", "err", err)
 		writeTokenError(w, http.StatusInternalServerError, "server_error")
@@ -134,6 +148,8 @@ func (h *PasswordHandlers) authorizationCodeGrant(w http.ResponseWriter, r *http
 		ServiceID:     clientID,
 		RedirectURI:   redirectURI,
 		CodeChallenge: S256Challenge(verifier),
+		Resource:      resource,
+		Scope:         scope,
 	}, user, *svc, ip, ua)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -177,6 +193,12 @@ func (h *PasswordHandlers) authorizationCodeGrant(w http.ResponseWriter, r *http
 		"refresh_token": rt,
 		"token_type":    "Bearer",
 		"expires_in":    int64(ttl.Seconds()),
+	}
+	// RFC 6749 §5.1: scope i svaret er påkrevd når det utstedte avviker fra
+	// det klienten ba om, og tillatt ellers. Vi tar det alltid med, så
+	// klienten kan lese hva den fikk uten å dekode access-tokenet.
+	if scope != "" {
+		resp["scope"] = scope
 	}
 	if idToken != "" {
 		resp["id_token"] = idToken
@@ -366,7 +388,18 @@ func (h *PasswordHandlers) RefreshToken(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	at, err := h.issuer.IssueAccess(user, *svc)
+	// En familie fra authorization_code-grant bærer kodens aud og scope videre
+	// (fra raden, aldri fra request-en). Uten dette lever en delegert fullmakt
+	// bare til første fornyelse. Andre familier fornyes uendret.
+	delegated := result.Resource != "" || result.Scope != ""
+	var at string
+	if delegated {
+		var issued token.Issued
+		issued, err = h.issuer.IssueAccessForAudience(user, *svc, result.Resource, result.Scope)
+		at = issued.Token
+	} else {
+		at, err = h.issuer.IssueAccess(user, *svc)
+	}
 	if err != nil {
 		// Barnet fra rotasjonen ville ellers overleve, og neste forsøk utløse reuse-deteksjon.
 		slog.Error("refresh: utstedelse av access-token feilet", "err", err)
@@ -381,13 +414,17 @@ func (h *PasswordHandlers) RefreshToken(w http.ResponseWriter, r *http.Request) 
 	if err != nil || ttl <= 0 {
 		ttl = 30 * 24 * time.Hour
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	resp := map[string]any{
 		"access_token":  at,
 		"refresh_token": result.NewToken,
 		"token_type":    "Bearer",
 		"expires_in":    int64(ttl.Seconds()),
-	})
+	}
+	if delegated && result.Scope != "" {
+		resp["scope"] = result.Scope
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func writeTokenError(w http.ResponseWriter, status int, code string) {
