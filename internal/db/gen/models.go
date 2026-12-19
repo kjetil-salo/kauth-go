@@ -32,6 +32,7 @@ type AuthorizationCode struct {
 	Used                int64   `json:"used"`
 	FamilyID            *string `json:"family_id"`
 	UserID              *int64  `json:"user_id"`
+	Resource            *string `json:"resource"`
 }
 
 type IdentityLinkInvite struct {
@@ -89,6 +90,8 @@ type RefreshToken struct {
 	IpAddress       *string `json:"ip_address"`
 	UserAgent       *string `json:"user_agent"`
 	UserID          *int64  `json:"user_id"`
+	Resource        *string `json:"resource"`
+	Scope           *string `json:"scope"`
 }
 
 type Service struct {

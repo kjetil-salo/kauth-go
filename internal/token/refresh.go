@@ -20,9 +20,14 @@ var ErrTokenRevoked = errors.New("refresh-token er tilbakekalt")
 // ServiceID er tjenesten lagret på den konsumerte raden; tom når raden har NULL.
 // UserID er raden sin bruker-FK; nil for rader migrert uten e-postmatch. Kalleren
 // slår da opp på e-post (011 PD13).
+//
+// Resource og Scope er fullmakten familien ble utstedt med gjennom
+// authorization_code-grant (RFC 8707 resource indicator og scope fra koden).
+// Tomme for familier fra den vanlige innloggingsflyten.
 type RotationResult struct {
 	NewToken, Email, FamilyID, ServiceID string
 	UserID                               *int64
+	Resource, Scope                      string
 }
 
 // RefreshQuerier er interfacet RefreshService trenger fra DB-laget.
@@ -211,11 +216,17 @@ func (s *RefreshService) Issue(ctx context.Context, user gen.User, svc gen.Servi
 // CodeRedemption er det kallerens klassifisering har slått fast om koden.
 // CodeChallenge er S256(code_verifier), ikke verdien fra raden: predikatet i
 // UPDATE-en er den siste vakten mot en kode som ikke tilhører verifieren.
+//
+// Resource og Scope er kodens verdier. De lagres på refresh-raden, slik at
+// access-tokens fra senere refresh-grant bærer samme aud og scope som det
+// første (ellers lever en delegert fullmakt bare til første fornyelse).
 type CodeRedemption struct {
 	CodeHash      string
 	ServiceID     string
 	RedirectURI   string
 	CodeChallenge string
+	Resource      string
+	Scope         string
 }
 
 // RedeemAuthorizationCode konsumerer koden og setter inn første refresh-rad i
@@ -235,6 +246,8 @@ func (s *RefreshService) RedeemAuthorizationCode(ctx context.Context, p CodeRede
 	if err != nil {
 		return "", "", err
 	}
+	params.Resource = nilIfEmpty(p.Resource)
+	params.Scope = nilIfEmpty(p.Scope)
 	err = s.runCode(ctx, func(q CodeQuerier) error {
 		if _, err := q.ConsumeAuthorizationCodeChecked(ctx, gen.ConsumeAuthorizationCodeCheckedParams{
 			FamilyID:      &familyID,
@@ -303,6 +316,10 @@ func (s *RefreshService) Rotate(ctx context.Context, plainToken, ip, ua string) 
 			FamilyExpiresAt: consumed.FamilyExpiresAt,
 			IpAddress:       nil,
 			UserAgent:       nil,
+			// Fullmakten arves fra forelderen, aldri fra request-en, så en
+			// fornyelse kan ikke utvide den.
+			Resource: consumed.Resource,
+			Scope:    consumed.Scope,
 		}); err != nil {
 			return fmt.Errorf("lagre rotert token: %w", err)
 		}
@@ -322,7 +339,24 @@ func (s *RefreshService) Rotate(ctx context.Context, plainToken, ip, ua string) 
 	// Audit etter COMMIT: en audit-feil eller -forsinkelse skal ikke holde
 	// skrivelåsen, og en rullet tilbake rotasjon skal ikke logges som vellykket.
 	s.audit.Log(ctx, audit.Event{Type: "refresh_token_rotated", Email: consumed.Email, ServiceID: svcID, IP: ip, UA: ua, Success: true})
-	return &RotationResult{NewToken: newPlain, Email: consumed.Email, FamilyID: consumed.FamilyID, ServiceID: svcID, UserID: consumed.UserID}, nil
+	return &RotationResult{
+		NewToken: newPlain, Email: consumed.Email, FamilyID: consumed.FamilyID, ServiceID: svcID, UserID: consumed.UserID,
+		Resource: deref(consumed.Resource), Scope: deref(consumed.Scope),
+	}, nil
+}
+
+func nilIfEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func deref(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
 // classifyRejected skiller gjenbruk fra ukjent/utløpt/revokert token etter at

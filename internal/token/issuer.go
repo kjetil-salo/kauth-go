@@ -26,6 +26,11 @@ type Claims struct {
 	Groups   []string `json:"groups"`
 	Name     string   `json:"name,omitempty"`
 	TokenUse string   `json:"token_use"`
+	// Scope speiles fra autorisasjonskoden (RFC 9068 §2.2.3), slik at en
+	// ressursserver kan håndheve minste privilegium på selve tokenet. Bare
+	// access-tokens fra authorization_code- og refresh-grant; et id_token er
+	// identitetsbevis, ikke en fullmakt.
+	Scope string `json:"scope,omitempty"`
 	// Nonce speiles fra authorization-requesten (kun id_token, OIDC Core §2)
 	// — lar klienten koble et id_token til nettopp sin egen /authorize-runde
 	// og avvise et gjenbrukt/stjålet token fra en annen økt.
@@ -187,13 +192,20 @@ func (i *Issuer) buildClaims(user gen.User, svc *gen.Service, ttl time.Duration,
 
 // signClaims er det eneste stedet tokens bygges, slik at ingen utstedelsessti kan glemme aud eller jti.
 func (i *Issuer) signClaims(user gen.User, svc *gen.Service, ttl time.Duration, tokenUse string, aud string, nonce string) (Issued, error) {
+	return i.signClaimsTyped(user, svc, ttl, tokenUse, aud, nonce, "", "")
+}
+
+// signClaimsTyped er signClaims med scope-claim og eksplisitt typ-header.
+// Tom typ gir jwt-pakkens standard ("JWT").
+func (i *Issuer) signClaimsTyped(user gen.User, svc *gen.Service, ttl time.Duration, tokenUse, aud, nonce, scope, typ string) (Issued, error) {
 	claims, err := i.buildClaims(user, svc, ttl, tokenUse)
 	if err != nil {
 		return Issued{}, err
 	}
 	claims.Audience = jwt.ClaimStrings{aud}
 	claims.Nonce = nonce
-	s, err := i.sign(claims)
+	claims.Scope = scope
+	s, err := i.sign(claims, typ)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -202,9 +214,12 @@ func (i *Issuer) signClaims(user gen.User, svc *gen.Service, ttl time.Duration, 
 
 // sign bruker alltid current: kid i headeren og JWKS er samme verdi, slik at
 // klienter som velger nøkkel etter kid aldri ser to ulike.
-func (i *Issuer) sign(claims Claims) (string, error) {
+func (i *Issuer) sign(claims Claims, typ string) (string, error) {
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 	tok.Header["kid"] = i.ring.Current.KID
+	if typ != "" {
+		tok.Header["typ"] = typ
+	}
 	s, err := tok.SignedString(i.ring.Current.Private)
 	if err != nil {
 		return "", fmt.Errorf("signere JWT: %w", err)
@@ -231,6 +246,18 @@ func (i *Issuer) IssueAccessDetailed(user gen.User, svc gen.Service) (Issued, er
 func (i *Issuer) IssueAccess(user gen.User, svc gen.Service) (string, error) {
 	out, err := i.IssueAccessDetailed(user, svc)
 	return out.Token, err
+}
+
+// IssueAccessForAudience utsteder access-tokenet fra authorization_code- og
+// refresh-grant. aud er ressursen klienten ba om (RFC 8707 resource
+// indicator), ellers tjeneste-ID-en; scope speiles fra autorisasjonskoden.
+// Tokenet merkes at+jwt (RFC 9068 §2.1), slik at en ressursserver kan avvise
+// et id_token som forsøkes brukt som adgangstoken.
+func (i *Issuer) IssueAccessForAudience(user gen.User, svc gen.Service, aud, scope string) (Issued, error) {
+	if aud == "" {
+		aud = svc.ID
+	}
+	return i.signClaimsTyped(user, &svc, i.serviceTTL(svc), "access", aud, "", scope, "at+jwt")
 }
 
 // IssueWithTTL finnes for tester (bl.a. negativ TTL). Produksjonskode skal bruke tjenestens TTL via IssueAccess.

@@ -207,7 +207,7 @@ TTL settes per tjeneste via `services.access_token_ttl` (ISO 8601-varighet, f.ek
 256-bit opake tokens, lagret SHA-256-hashet (`refresh_tokens.token_hash`, 64 hex-char CHECK-constraint). Hver utstedelse skaper en ny familie eller arver eksisterende `family_id`. `POST /token?grant_type=refresh_token` roterer i én transaksjon:
 
 1. Token konsumeres atomisk (`used = 1`) og barnet settes inn i samme transaksjon. Feiler en av delene, er ingenting endret
-2. Ny access-JWT + ny refresh-token utstedes med samme `family_id`
+2. Ny access-JWT + ny refresh-token utstedes med samme `family_id`. En familie fra authorization_code-grant arver `resource` og `scope` fra raden (aldri fra request-en), så access-tokenet beholder `aud`, `scope` og `typ: at+jwt` fra første utstedelse, og `scope` står i svaret. Andre familier fornyes uendret
 3. Eksisterende refresh-cookie overskrives
 
 Feil gir ulik status: klientfeil (ukjent, utløpt, revokert eller gjenbrukt token) gir 401, mens interne feil (DB, tilfeldighetskilde, cache) gir 500 `server_error`. Ved 500 beholder klienten cookien og kan prøve igjen.
@@ -262,8 +262,11 @@ egen klient-tabell, en OIDC-klient ER en tjeneste. Ved en slik forespørsel:
    konfidensiell klient-type i det hele tatt: `client_id` er offentlig
    informasjon, og en kode uten PKCE ville kunnet løses inn av hvem som
    helst som fanget den opp underveis
-4. Hele forespørselen (client_id, redirect_uri, state, nonce, scope,
-   code_challenge, code_challenge_method) lagres i en **usignert**
+4. `resource` (RFC 8707 resource indicator) må være en absolutt URI uten
+   fragment, og bare én. Ugyldig eller flere gir
+   `redirect_uri?error=invalid_target&state=`. Tom betyr ingen ressurs
+5. Hele forespørselen (client_id, redirect_uri, state, nonce, scope,
+   code_challenge, code_challenge_method, resource) lagres i en **usignert**
    `oidc_authz`-cookie og bæres videre gjennom resten av innloggingsreisen —
    magic link, Google, Microsoft eller passord er alle uendret og ser
    ingenting av dette
@@ -348,7 +351,7 @@ forespørsel som refresh). For `authorization_code`:
    URL-parameter). Dette er den reelle beskyttelsen mot tilgangsomgåelse,
    se forklaringen over
 6. Konsum og første refresh-rad skjer i én transaksjon (`ConsumeAuthorizationCodeChecked`, med alle predikater i `WHERE`). Koden får `family_id` fra den nye familien. Ved parallelle forsøk vinner høyst ett, og taperen klassifiseres som gjenbruk. Øvrige kodefeil gir `400 invalid_grant`, interne feil `500 server_error`
-7. Ved suksess utstedes access- og refresh-token. Access-tokenet har `aud=[client_id]`, som alle andre access-tokens. Audit `authorization_code_exchanged` har `jti_access`, `jti_id` (`-` uten id_token) og `family` i `details`
+7. Ved suksess utstedes access- og refresh-token. Access-tokenet har `aud=[resource]` når klienten ba om en ressurs, ellers `aud=[client_id]`, som alle andre access-tokens. Det bærer `scope` fra koden og header `typ: at+jwt` (RFC 9068), og `scope` står i svaret. Sender klienten `resource` også til `/token`, må den være kodens, ellers `400 invalid_target` (koden brennes ikke). `/dispatch` revaliderer `resource` fra den usignerte cookien før koden lagres. Audit `authorization_code_exchanged` har `jti_access`, `jti_id` (`-` uten id_token) og `family` i `details`
 8. `id_token` (`Issuer.IssueIDToken`, `aud`=client_id, `nonce` speilet fra
    requesten) utstedes KUN hvis scope inneholder `openid` (OIDC Core
    §3.1.3.3) — en ren OAuth2-klient som aldri ba om `openid` skal ikke få et
@@ -720,7 +723,7 @@ Engangs-innloggingstokens: id, token (SHA-256-hex), email (normalisert), service
 
 ### `refresh_tokens`
 
-Opake refresh-tokens med family-tracking: id, token_hash (sha256 hex, CHECK length=64), email, user_id (nullable, FK til `users`), service_id, family_id, parent_id, created_at, expires_at, family_expires_at, used, revoked, revoked_reason, ip_address, user_agent.
+Opake refresh-tokens med family-tracking: id, token_hash (sha256 hex, CHECK length=64), email, user_id (nullable, FK til `users`), service_id, family_id, parent_id, created_at, expires_at, family_expires_at, used, revoked, revoked_reason, ip_address, user_agent, resource og scope (nullable, satt for familier fra authorization_code-grant og arvet ved rotasjon).
 
 ### `audit_events`
 
@@ -728,7 +731,7 @@ Hendelseslogg: id, event_type, auth_method, email, service_id, ip_address, user_
 
 ### `authorization_codes`
 
-Engangs-autorisasjonskoder for OIDC `authorization_code`-flyten: id, code (SHA-256-hex), family_id (settes ved innløsning), service_id, email, user_id (nullable, FK til `users`), redirect_uri, scope, nonce, code_challenge, code_challenge_method, created_at, expires_at, used.
+Engangs-autorisasjonskoder for OIDC `authorization_code`-flyten: id, code (SHA-256-hex), family_id (settes ved innløsning), service_id, email, user_id (nullable, FK til `users`), redirect_uri, scope, nonce, code_challenge, code_challenge_method, created_at, expires_at, used, resource (nullable, RFC 8707).
 
 ## Drift og kjøremiljø
 
