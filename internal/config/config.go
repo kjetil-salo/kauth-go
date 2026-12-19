@@ -82,6 +82,14 @@ type Config struct {
 	HTTPPort    string
 	CORSOrigins []string
 	LogLevel    string
+
+	// ExtraScopes er scope-verdier utover openid/email/profile som denne
+	// instansen annonserer i scopes_supported. kauth validerer ikke scope mot
+	// en liste: det speiles fra autorisasjonskoden til access-tokenet. Lista er
+	// derfor metadata for klienter som leser discovery-dokumentet. Et
+	// ressursspesifikt scope (f.eks. priser:skriv mot en RFC 8707 resource
+	// indicator) hører til instansen, ikke til kauth, og settes i miljøet.
+	ExtraScopes []string
 }
 
 func Load() (*Config, error) {
@@ -270,6 +278,10 @@ func Load() (*Config, error) {
 			c.CORSOrigins = append(c.CORSOrigins, n)
 		}
 	}
+
+	c.ExtraScopes = strings.FieldsFunc(os.Getenv("KAUTH_EXTRA_SCOPES"), func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n'
+	})
 
 	if len(errs) > 0 {
 		return nil, errors.New("konfigurasjonsfeil:\n  - " + strings.Join(errs, "\n  - "))

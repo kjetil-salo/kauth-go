@@ -197,6 +197,7 @@ TTL settes per tjeneste via `services.access_token_ttl` (ISO 8601-varighet, f.ek
 
 - `GET /.well-known/jwks.json` — eksponerer nøkkelringen: current først, så next og previous (bare de som er satt), hver med `kty=RSA, use=sig, alg=RS256, kid`
 - `GET /.well-known/openid-configuration` — standard discovery-dokument med `authorization_endpoint`, `token_endpoint`, `jwks_uri`, `response_types_supported`, etc.
+- `scopes_supported` er `openid`, `email` og `profile`, pluss det som står i `KAUTH_EXTRA_SCOPES` (komma- eller mellomromseparert, duplikater fjernes). Lista er metadata for klienter, ikke en allowlist: kauth validerer ikke scope, så et ressursspesifikt scope (f.eks. `priser:skriv`) håndheves av ressursserveren
 - Resource-servere validerer JWT mot JWKS-URL. Rotasjon oppdages **ikke** automatisk: klienter cacher JWKS (pov: 1 t) og henter ikke på nytt ved ukjent `kid`, så rotasjon følger prosedyren i [KEY_ROTATION.md](KEY_ROTATION.md)
 - **`kid`:** alle JWT-er (access, admin) har `kid` i headeren, lik current-nøkkelen (`KAUTH_SIGNING_KID`, default `kauth-1`). Klienter skal velge nøkkel etter `kid`
 - **Nøkkelring (017):** current signerer; next er bare publisert (så klienter rekker å hente den); previous er publisert og godtatt i `Verify` så tokens fra forrige nøkkel lever ut TTL-en. `Verify` velger etter `kid` blant current og previous, og prøver uten `kid` current og så previous (bare ved signaturfeil). Ukjent `kid`, `kid` = next og andre algoritmer enn RS256 avvises. Feil konfig stopper oppstarten
