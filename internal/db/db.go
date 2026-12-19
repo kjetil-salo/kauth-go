@@ -40,6 +40,9 @@ func Open(path string) (*sql.DB, *gen.Queries, error) {
 		goose.SetDialect("sqlite3") //nolint:errcheck
 		goose.SetLogger(goose.NopLogger())
 	})
+	if err := bridgeFork(sqldb); err != nil {
+		return nil, nil, err
+	}
 	// WithAllowMissing: forkens migrasjoner har nummer fra 9001, så en senere
 	// upstream-migrasjon (016, 017, ...) er "missing" i goose sin forstand og
 	// må få lov til å kjøre etter dem.
